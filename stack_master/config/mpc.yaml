@@ -55,14 +55,13 @@ controller_manager:
     mpc_max_tracking_error_m: 1.0
     mpc_max_heading_error_rad: 0.7
 
-    # Braking, command conversion and recovery
+    # Braking, command conversion and stop limits
     mpc_brake_lead_s: 0.10
     mpc_cmd_max_lead_mps: 0.5
     mpc_cmd_accel_lead_mps: 1.2
     mpc_accel_jerk_mps3: 20.0
     mpc_fallback_max_s: 0.2
     mpc_static_approach_decel_mps2: 1.5
-    mpc_envelope_recovery_speed_mps: 0.5
     mpc_odom_timeout_s: 0.2
     mpc_mux_host_timeout_s: 0.25
 

@@ -6,7 +6,6 @@ the Step57 VESC response-model change.
 from pathlib import Path
 from types import SimpleNamespace
 
-import numpy as np
 import pytest
 import yaml
 
@@ -85,24 +84,18 @@ def test_hard_stop_remains_immediate_and_clears_setpoint():
     assert controller.mpc_speed_cmd is None
 
 
-def test_moving_soft_stop_steers_toward_path_with_rate_limit():
+def test_moving_soft_stop_holds_the_previous_angle():
     controller, measured = _stopped_controller()
-    controller.curr_applied_steering = 0.0
-    controller.curr_steering_angle = 0.0
-    rear = np.array([0.0, 0.3, 0.0])
-    waypoints = np.column_stack((np.linspace(0.0, 3.0, 31), np.zeros(31)))
-    steering = controller._mpc_stop_steering(controller.mpc_result, measured, rear, waypoints)
-    rate_step = controller.lateral_mpc.config.max_steer_rate * controller.lateral_mpc.config.dt
-    assert steering < 0.0
-    assert abs(steering) <= rate_step + 1e-12
+    controller.curr_steering_angle = -0.17
+    assert controller._mpc_stop_steering(measured) == pytest.approx(-0.17)
+    controller.mpc_stop_ticks = controller.mpc_fallback_max_ticks + 1
+    assert -0.17 < controller._mpc_stop_steering(measured) <= 0.
 
 
 def test_hard_stop_recenters_instead_of_path_following():
     controller, measured = _stopped_controller(status="invalid_local_control_input:pose")
     controller.curr_applied_steering = 0.2
     controller.curr_steering_angle = 0.2
-    rear = np.array([0.0, 0.3, 0.0])
-    waypoints = np.column_stack((np.linspace(0.0, 3.0, 31), np.zeros(31)))
-    steering = controller._mpc_stop_steering(controller.mpc_result, measured, rear, waypoints)
+    steering = controller._mpc_stop_steering(measured)
     expected = 0.2 - controller.lateral_mpc.config.max_steer_rate * controller.lateral_mpc.config.dt
     assert steering == pytest.approx(expected)

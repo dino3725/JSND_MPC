@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 
-import dataclasses
 import logging
 
 import numpy as np
@@ -12,10 +11,6 @@ from controller.mpc.pose_prediction import PosePrediction
 
 class Controller:
     """ROS-independent orchestration and safety handling for integrated LTV-MPC."""
-
-    # Preserve the vehicle default, including callers constructing test doubles.
-    pp_recovery_enabled = True
-    pp_recovery_calls = 0
 
     def __init__(self,
                 trailing_gap,
@@ -41,12 +36,8 @@ class Controller:
                 mpc_heading_robust=False,
                 mpc_history_prediction=False,
                 mpc_static_approach_decel_mps2=1.5,
-                mpc_envelope_recovery_speed_mps=0.5,
                 mpc_accel_jerk_mps3=0.0,
-                pp_recovery_enabled=True,
             ):
-        self.pp_recovery_enabled = pp_recovery_enabled
-        self.pp_recovery_calls = 0
         self.trailing_gap = trailing_gap
         self.trailing_vel_gain = trailing_vel_gain
         self.trailing_p_gain = trailing_p_gain
@@ -87,7 +78,6 @@ class Controller:
         self.mpc_speed_diagnostics = {}
         self.mpc_trailing_cap = None
         self.mpc_static_approach_decel_mps2 = float(mpc_static_approach_decel_mps2)
-        self.mpc_envelope_recovery_speed_mps = max(0.0, float(mpc_envelope_recovery_speed_mps))
         self.curr_applied_steering = 0.0
         self._mpc_last_status = None
         self.mpc_speed_cmd = None  # VESC speed setpoint integrated from MPC acceleration
@@ -255,22 +245,8 @@ class Controller:
         return (not status.startswith(self.HARD_STOP_PREFIXES) and self.mpc_stop_ticks <= self.mpc_fallback_max_ticks and self.mpc_speed_cmd is not None
                 and self.mpc_speed_cmd > 0.0 and measured > self.STANDSTILL_NOISE_MPS)
 
-    def _mpc_stop_steering(self, result, measured, rear, waypoints):
-        """Steering while the MPC requests STOP (speed still ramps down unchanged).
-        12-03 (bag 145528): holding and then recentering to 0 while still rolling at
-        1-2.5 m/s in corner 2 (needed L*kappa -0.2..-0.3) drove the car 0.2-0.3 m further
-        out every time. While moving on a valid pose, follow the local path with the
-        rate-limited pure pursuit used by envelope recovery; at standstill or on a hard
-        stop (input/behaviour failure) keep the previous hold/recenter behaviour."""
-        status = str(getattr(result, 'status', ''))
-        if (self.pp_recovery_enabled and measured > self.STANDSTILL_NOISE_MPS
-                and not status.startswith(self.HARD_STOP_PREFIXES)):
-            try:
-                steering = self._envelope_recovery_steering(rear, waypoints)
-                if np.isfinite(steering):
-                    return steering
-            except (ValueError, IndexError, TypeError):
-                pass
+    def _mpc_stop_steering(self, measured):
+        """Hold steering during bounded deceleration, then return to center."""
         if self._mpc_soft_stop(measured):
             return float(self.curr_steering_angle)  # hold during the soft-stop ramp (no corner jolt)
         return self._mpc_recenter_steering()
@@ -363,36 +339,13 @@ class Controller:
             # tells input loss from a reverse/odom-undershoot after hard braking.
             rear = np.zeros(3)
             result = self.lateral_mpc.reject('invalid_local_control_input:'+str(exc), self.curr_steering_angle)
-        # Step 37: permanent-stop fix. outside_heading_envelope is re-checked on every tick
-        # from the CURRENT pose, so once the car stops with |heading error| > the envelope
-        # (5p0 bag 20:56, t=81.2 s, hairpin exit s~11.5) the MPC rejects forever and the
-        # setpoint stays 0 until a human drives it. At low speed only, creep at
-        # mpc_envelope_recovery_speed_mps with pure-pursuit steering toward the local path
-        # until the MPC solves again. simple_mux estop/TTC and the not-engaged guard still
-        # force 0 downstream; TRAILING and all other STOP reasons are unchanged.
-        recovery = (self.pp_recovery_enabled and not result.success
-                    and self.mpc_envelope_recovery_speed_mps > 0.0
-                    and self.mpc_trailing_cap is None
-                    and (str(result.status).endswith(':outside_heading_envelope')
-                         # 12-03 (bag 145528, corner 2): the MEASURED pose is inside the
-                         # envelope, only the return plan's prediction is not -> same creep.
-                         or str(result.status).startswith('nonlinear_prediction_outside_envelope'))
-                    and measured <= self.mpc_envelope_recovery_speed_mps + 0.1)
-        if recovery:
-            result = dataclasses.replace(result, status='envelope_recovery:' + str(result.status))
         self.mpc_result = result
         self._report_mpc_result()
         self.mpc_stop_ticks = 0 if result.success else self.mpc_stop_ticks + 1
-        if recovery:
-            steering = self._envelope_recovery_steering(rear, waypoints)
-            self.record_applied_steering(steering, published=False)
-            self.reset_mpc_speed_command()   # MPC restarts from the measured speed
-            return (self.mpc_envelope_recovery_speed_mps, 0., 0., steering, rear[:2], 0., 0, 0.,
-                    rear.reshape(1, 3))
         if result.success:
             steering = result.steering
         else:
-            steering = self._mpc_stop_steering(result, measured, rear, waypoints)
+            steering = self._mpc_stop_steering(measured)
         self.record_applied_steering(steering, published=False)
         speed_cmd = self._mpc_speed_command(result, measured)
         if self.mpc_trailing_cap is not None:
@@ -404,19 +357,6 @@ class Controller:
         nearest = int(np.argmin(np.linalg.norm(waypoints[:, :2]-rear[:2], axis=1))) if result.success else 0
         return (speed_cmd, result.acceleration, 0., steering,
                 point, float(np.linalg.norm(point-rear[:2])), nearest, 0., rear.reshape(1, 3))
-
-    def _envelope_recovery_steering(self, rear, waypoints, lookahead=1.0):
-        """Pure pursuit (rear axle, fixed lookahead) toward the local path, rate-limited."""
-        self.pp_recovery_calls += 1
-        cfg = self.lateral_mpc.config
-        xy = np.asarray(waypoints, dtype=float)[:, :2]
-        i = int(np.argmin(np.linalg.norm(xy - rear[:2], axis=1)))
-        arc = np.concatenate(([0.], np.cumsum(np.linalg.norm(np.diff(xy[i:], axis=0), axis=1))))
-        dx, dy = xy[i + int(min(np.searchsorted(arc, lookahead), len(arc) - 1))] - rear[:2]
-        lateral = -np.sin(rear[2]) * dx + np.cos(rear[2]) * dy
-        target = np.arctan(2.0 * cfg.wheelbase * lateral / max(dx * dx + dy * dy, 1e-6))
-        prev, step = float(self.curr_applied_steering), cfg.max_steer_rate * cfg.dt
-        return float(np.clip(target, max(-cfg.max_steer, prev - step), min(cfg.max_steer, prev + step)))
 
     def _plan_lateral_accel_check(self, waypoints):
         """Physical lateral-acceleration limit applied to the PLAN, point by point:

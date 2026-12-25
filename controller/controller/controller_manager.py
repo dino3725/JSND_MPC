@@ -90,9 +90,6 @@ class ControllerManager(Node):
         self.timer = None
 
         self.use_sim = self._get_param('sim', False)
-        # Only a simulator may opt out of PP. Vehicle launches retain both recovery paths.
-        self.pp_recovery_enabled = not (self.use_sim is True and
-                                        os.getenv('JSND_SIM_NO_PP') == '1')
         wheelbase_explicit = self.has_parameter('wheelbase')
         self.wheelbase = self._get_param('wheelbase', 0.321)
         mpc_values = {name: self._get_param(name, value) for name, value in MPC_DEFAULTS.items()}
@@ -101,7 +98,6 @@ class ControllerManager(Node):
         self.mpc_cmd_max_lead_mps = float(self._get_param('mpc_cmd_max_lead_mps', 0.5))
         self.mpc_cmd_accel_lead_mps = float(self._get_param('mpc_cmd_accel_lead_mps', 0.0))  # step 52, 0 = off
         self.mpc_static_approach_decel_mps2 = float(self._get_param('mpc_static_approach_decel_mps2', 1.5))
-        self.mpc_envelope_recovery_speed_mps = float(self._get_param('mpc_envelope_recovery_speed_mps', 0.5))
         self.mpc_accel_jerk_mps3 = float(self._get_param('mpc_accel_jerk_mps3', 0.0))  # step 47, 0 = off
         self.mpc_odom_timeout_s = float(self._get_param('mpc_odom_timeout_s', 0.2))
         self.last_odom_time = None
@@ -255,7 +251,6 @@ class ControllerManager(Node):
             logger_info=self.get_logger().info,
             logger_warn=self.get_logger().warning,
             lateral_mpc=self.lateral_mpc,
-            pp_recovery_enabled=self.pp_recovery_enabled,
             pose_to_rear_axle_m=self.pose_to_rear_axle_m,
             mpc_cmd_max_lead_mps=self.mpc_cmd_max_lead_mps,
             mpc_cmd_accel_lead_mps=self.mpc_cmd_accel_lead_mps,
@@ -265,7 +260,6 @@ class ControllerManager(Node):
             mpc_heading_robust=bool(self.mpc_values['mpc_heading_robust']),
             mpc_history_prediction=bool(self.mpc_values['mpc_history_prediction']),
             mpc_static_approach_decel_mps2=self.mpc_static_approach_decel_mps2,
-            mpc_envelope_recovery_speed_mps=self.mpc_envelope_recovery_speed_mps,
             mpc_accel_jerk_mps3=self.mpc_accel_jerk_mps3,
         )
         self.controller.pose_prediction.clock = lambda: self.get_clock().now().nanoseconds * 1e-9
@@ -514,9 +508,7 @@ class ControllerManager(Node):
             self.mpc_time_pub.publish(Float32(data=float(1000 * result.elapsed_s)))
             self.mpc_status_pub.publish(String(data=str(result.status)))
             diagnostic = dict(self.controller.mpc_speed_diagnostics)
-            diagnostic.update(pp_recovery_enabled=self.controller.pp_recovery_enabled,
-                              pp_recovery_calls=self.controller.pp_recovery_calls,
-                              stamp_ns=self.get_clock().now().nanoseconds,
+            diagnostic.update(stamp_ns=self.get_clock().now().nanoseconds,
                               state=str(self.state), guarded_speed_mps=float(speed),
                               vesc_speed_command_mps=float(speed),
                               requested_accel_mps2=float(result.acceleration),

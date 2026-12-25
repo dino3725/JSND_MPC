@@ -91,7 +91,6 @@ def build(ctrl, profile, overrides, rate):
     kw.update(loop_rate=rate)
     v_ = p['_mpc_vals']
     extra = dict(lateral_mpc=lateral_mpc,
-                 pp_recovery_enabled=p.get('sim_pp_recovery', True),
                  pose_to_rear_axle_m=p['mpc_pose_to_rear_axle_m'],
                  mpc_cmd_max_lead_mps=p.get('mpc_cmd_max_lead_mps', .5),
                  mpc_plan_lateral_accel_limit=v_['mpc_plan_lateral_accel_limit_mps2'],
@@ -167,11 +166,9 @@ def simulate(ctrl='mpc', profile='7p0', overrides=None, rate=50, laps=2, t_max=6
         pose = np.array([[xm, ym, yaw + 0.5 * noise_pos * rng.standard_normal()]])
         frenet = np.array([s, d, vm, 0.0])
         c.yaw_rate = v * np.tan(delta) / L
-        calls_before = c.pp_recovery_calls
         out = c.main_loop('GB_TRACK', pose, wp, vm, None, frenet, acc_now, TRACK_LEN)
         spd, steer = float(out[0]), float(out[3])
         if ctrl == 'mpc':
-            rec['pp_recovery'].append(c.pp_recovery_calls - calls_before)
             r = c.mpc_result
             statuses[r.status.split(':')[0] if not r.success else r.status] += 1
             rec['status'].append(r.status)

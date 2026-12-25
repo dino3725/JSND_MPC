@@ -1,4 +1,5 @@
 #include "pitwall/pitwall_panel.hpp"
+#include "sim_keyboard.hpp"
 
 #include <QVBoxLayout>
 #include <QHBoxLayout>
@@ -171,6 +172,10 @@ PitwallPanel::PitwallPanel(QWidget * parent)
 void PitwallPanel::onInitialize()
 {
   node_ = getDisplayContext()->getRosNodeAbstraction().lock()->get_raw_node();
+  if (qgetenv("JSND_TEST0_RUN") == "true") {
+    new SimKeyboard(keyboard_src_btn_, node_);
+    joy_src_btn_->setText("Auto (Gym)");
+  }
   remove_pub_ = node_->create_publisher<std_msgs::msg::Empty>("/sim/remove_opponent", 10);
   clear_obstacles_pub_ = node_->create_publisher<std_msgs::msg::Empty>("/sim/clear_obstacles", 10);
   speed_pub_ = node_->create_publisher<std_msgs::msg::Float32>("/sim/opp_speed_delta", 10);

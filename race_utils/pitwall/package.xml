@@ -17,6 +17,7 @@
 
   <depend>rclcpp</depend>
   <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
 
   <!-- RViz Sim Control + telemetry panel -->
   <depend>rviz_common</depend>

@@ -6,15 +6,34 @@
 
 ```bash
 cd ~/JSND_MPC
-./run_sim.sh --no-pp
+./run_sim.sh
 ```
 
-Gym이 test0 레이싱라인 첫 점에서 자동 출발합니다. RViz에서 트랙 벽, 전역·지역 경로와 빨간 차량 화살표를 볼 수 있습니다. 첫 실행은 준비에 시간이 걸립니다. 종료하려면 Ctrl+C를 누르거나 RViz를 닫으세요.
+Gym이 test0 레이싱라인 첫 점에서 출발합니다. Ctrl+C 또는 RViz 창 닫기로 종료합니다.
+
+### RViz와 Pitwall 조작법
+
+PP 원본의 `stack_master/config/pitwall.rviz`에서 패널·도구·표시 그룹을 불러옵니다. 트랙 표시는 test0 원본 이미지로 만든 벽과 바닥을 사용합니다. 별도 하드웨어 없이 자동 출발합니다.
+
+| 기능 | 조작 |
+|---|---|
+| 차량 위치 변경 | **2D Pose Estimate**로 트랙을 클릭하고 진행 방향으로 드래그합니다. 측정 거리가 초기화됩니다. |
+| 상대차 생성·이동 | **2D Goal Pose**로 위치와 방향을 지정합니다. **Remove opponent**로 제거합니다. |
+| 정지 장애물 | **Publish Point**로 원하는 지점을 클릭합니다. **Clear static obstacles**로 모두 지웁니다. |
+| 상대차 제어 | **Manual / Path / FTG**로 모드를 바꾸고 **− / +**로 속도를 조절합니다. |
+| 가상 물체 반영 | **LiDAR Overlay**로 스캔에 합성하거나 **Tracking Merge**로 추적 목록에 추가합니다. |
+| 센서와 표시 | **Ego LiDAR / Opp LiDAR**로 센서를 전환합니다. 왼쪽 **Displays**에서 인식·경로·예측·상태·차량 모델 표시를 바꾸고 **Add**로 추가합니다. |
+| 직접 운전 | **Keyboard** 선택 후 RViz 창에서 H와 방향키로 조작합니다. Space로 수동 정지합니다. A 또는 **Auto (Gym)** 으로 자율주행에 복귀합니다. 키보드 모드에서 창 포커스를 잃으면 입력이 초기화됩니다. |
+| 화면 저장 | **File → Save Config As**로 별도 저장하고 `./run_sim.sh --rviz-config ~/my-test0.rviz`로 다시 엽니다. 자동 생성 파일은 실행할 때마다 갱신됩니다. |
+
+기본 화면에는 상태 배너와 이벤트 기록이 있습니다. 상대차 모드 중 Path가 사용하는 PP는 상대차 전용입니다. 가상 장애물의 위치와 운전 조건에 따라 정지하거나 충돌할 수 있습니다. 모든 배치에서 회피가 보장되지는 않습니다.
+
+컴퓨터 부하로 주행이 끊기면 `./run_sim.sh --light`를 사용하세요. 상대차와 장애물 조작은 유지하고 상대차 GP 궤적 예측 노드 3개를 생략합니다. `--headless`는 상대차 없는 자동 측정용입니다.
 
 화면 없이 1랩을 확인하려면 아래 명령을 사용합니다.
 
 ```bash
-./run_sim.sh --no-pp --headless --laps 1 --timeout 90
+./run_sim.sh --headless --laps 1 --timeout 90
 cat .local-sim/last_run.json
 ```
 
@@ -22,15 +41,15 @@ cat .local-sim/last_run.json
 
 전용 ROS 도메인 84과 localhost 검색, `/jsnd_test0/` 하위 제어 토픽을 사용합니다. 다른 터미널에서 토픽을 보려면 이 폴더에서 `source ./sim_env.sh` 후 `ros2 topic list`를 실행하세요. 실차와 분리된 환경에서만 사용하세요.
 
-### MPC에서 PP 복구 켜고 끄기
+### MPC 전용 동작
 
-정상 주행에는 c2fix LTV-MPC가 조향과 가감속을 계산합니다. 기본 설정은 일부 감속 상황에서 경로를 따라 조향하거나, 자세 오차가 큰 경우 저속으로 경로에 복귀할 때 Pure Pursuit를 사용합니다.
+자차의 PP 복구 조향과 저속 복귀 코드는 공용 컨트롤러에서 제거했습니다. 일반 실행과 오프라인 실험에 동일하게 적용됩니다. 이전 `--no-pp` 옵션은 호환을 위해 받아들이며 동작을 바꾸지 않습니다.
 
-- `./run_sim.sh --no-pp`로 두 PP 복구 경로를 끕니다. 터미널의 `PP recovery`는 복구 조향 함수 호출 누계입니다. 정상 실행 시 0이어야 합니다.
-- `./run_sim.sh`로 팀의 복구 동작을 유지합니다. 양쪽 모두 기존 유효 계획 재사용, 조향 유지·복귀, 감속 및 정지 로직은 남습니다. PP를 끄면 경로 이탈 후 정지한 채 복귀하지 못할 수 있습니다.
-- Gym에서 출발 시 시뮬레이터용 mux의 초기 정지 상태만 해제합니다. 도중에 정지하면 로그를 확인하고 새로 시작하세요.
-- [Gym 전용 설정](simulation/gym_mpc.yaml)은 속도 상한 2 m/s와 지연 보상 0.05 s를 사용합니다. 팀 설정을 그대로 쓴 초기 Gym 실험에서 약 0.57랩에 멈춰 출발 위치와 두 값을 조정했습니다. PP와 속도 조건이 달라 랩타임을 직접 비교할 수 없습니다. 실차의 PP 복구와 오프라인 실험의 기본 파라미터는 유지됩니다.
-- RViz의 `MPC prediction`은 예측 경로입니다. 결과 JSON에서 `predicted_paths`, `pp_recovery_enabled`, `pp_recovery_calls`를 확인하세요.
+- 기존 유효 계획 재사용과 제한 시간 내 감속을 유지합니다. 감속 중에는 조향을 유지하고 이후 설정된 속도 한도로 중앙으로 복귀합니다. 큰 자세 오차에서 제자리 정지가 지속될 수 있습니다.
+- **실차 미검증**입니다. 이 버전을 실차에 설치하면 동일한 변경이 적용됩니다. 코너에서 제어 실패 시 이탈 위험과 재시작 조건을 재검증해야 합니다. 팀 원본의 이전 동작은 이력에 있습니다.
+- [Gym 전용 설정](simulation/gym_mpc.yaml)은 속도 상한 2 m/s와 지연 보상 0.05 s를 사용합니다. PP는 주행 속도 조건이 달라 랩타임을 직접 비교할 수 없습니다.
+- **MPC prediction**은 예측 경로, **MPC monitor**는 제어 주기와 연산 상태입니다. `last_run.json`의 `predicted_paths`는 수신한 예측 경로 수입니다.
+- [실차 기록 복원과 GP 속도 보정 검증](docs/recorded_runs.md)을 참고하세요. 이 학습 실험은 ROS 주행 제어와 독립적으로 실행됩니다.
 
 ### 오프라인 실험
 
@@ -45,11 +64,10 @@ python3 -m venv .venv-test0
 예열 1랩 후 측정 10랩을 실행합니다. 기본 예측 단계 수는 10, 총 예측 시간은 1초, 제어 주파수는 50 Hz입니다.
 
 ```bash
-./test0.sh --output sim-results/standard.json
-./test0.sh --no-pp --horizon 10 --prediction-s 1.0 --rate 50 --output sim-results/no_pp.json
+./test0.sh --horizon 10 --prediction-s 1.0 --rate 50 --output sim-results/mpc_only.json
 ```
 
-`results.pp_recovery_calls`는 측정 구간, `pp_recovery_calls_including_warmup`은 예열 포함 호출 수입니다. `stop_ticks`는 정지 명령이 나온 제어 주기 수입니다. 컴퓨터 부하에 따라 계산 시간 제한에 걸리는 횟수가 달라질 수 있습니다.
+`stop_ticks`는 정지 명령이 나온 제어 주기 수입니다. 컴퓨터 부하에 따라 계산 시간 제한에 걸리는 횟수가 달라질 수 있습니다.
 
 ### 새로 클론할 때
 
@@ -65,7 +83,7 @@ git clone -b mpc-refactor git@github.com:dino3725/JSND_MPC.git ~/JSND_MPC
 cd ~/JSND_MPC
 ./setup_sim_python.sh
 ./build_sim.sh
-./run_sim.sh --no-pp
+./run_sim.sh
 ```
 
 `setup_sim_python.sh`는 이 폴더의 `.venv-sim`에 Python 의존성을 준비합니다. `build_sim.sh`는 시뮬레이션에 쓰는 22개 ROS 패키지를 빌드합니다. 두 워크스페이스의 install 환경을 같은 셸에 겹쳐 적용하지 마세요.
@@ -74,7 +92,7 @@ cd ~/JSND_MPC
 
 ---
 
-아래는 팀 원본 README입니다. 로컬 Gym 실행 시에는 위 절차를 사용하세요.
+아래는 팀 README를 바탕으로 정리한 내용입니다. 로컬 Gym 실행 시에는 위 절차를 사용하세요.
 
 # JSND MPC
 
@@ -128,7 +146,7 @@ CPU/라이브러리 버전/부하에 따라 달라질 수 있습니다.
 기록됩니다. 제한시간 내 요구 랩을 완료하지 못하면 partial JSON과 종료 코드
 2를 반환합니다. 결과 확인 없이 미완주를 성공으로 간주하지 않습니다.
 이 실험은 수치 시뮬레이션이며 실차 검증이나 ROS/RViz 주행을 대체하지 않습니다.
-실제 ROS 기반 시각 주행은 기존 `./sim.sh test0`를 사용합니다.
+이 워크스페이스의 ROS 시각 주행에는 `./run_sim.sh`를 사용합니다.
 이 실험 옵션은 ROS 실차 실행에 반영되지 않습니다.
 
 ## 로컬 GUI (권장)
@@ -250,7 +268,7 @@ ros2 topic echo --once /simple_mux/active_host
 
 ## 설정
 
-- `stack_master/config/mpc.yaml`: horizon, 모델, 목적함수, 제약조건, OSQP, 제동·복구 등 MPC 전용 값
+- `stack_master/config/mpc.yaml`: horizon, 모델, 목적함수, 제약조건, OSQP, 제동·정지 등 MPC 전용 값
 - `stack_master/config/vehicle.yaml`: 실차 VESC, 조향, LiDAR, IMU 하드웨어 캘리브레이션
 - `stack_master/config/SIM/vehicle_config.yaml`: 시뮬레이터 차량 설정
 - `stack_master/maps/<map>/`: 지도, 웨이포인트, sector 설정
@@ -259,14 +277,14 @@ ros2 topic echo --once /simple_mux/active_host
 
 ## MPC 구조
 
-- `controller.py`: 제어 주기 orchestration, 명령 변환, 임시 PP 기반 저속 복구
+- `controller.py`: 제어 주기 orchestration, 명령 변환, 감속 및 정지 시 조향 처리
 - `model.py`: 차량 모델과 선형화
 - `reference.py`: 참조 경로 기하 계산
 - `optimization.py`: 미래 상태 예측과 OSQP LTV-MPC
 - `safety.py`: 구성 검증과 STOP 요청 타입
 - `config.py`: ROS 파라미터를 solver 구성으로 변환
 
-PP 전용 제어기와 steering-only MPC는 제거됐다. `controller.py`의 PP 기반 envelope 복구 조향은 안전한 대체 로직의 실차 검증 전까지 의도적으로 유지한다.
+현재 자차의 조향과 저속 복구에는 PP를 사용하지 않는다. 하단의 c2fix 결과와 과거 분석 문서는 변경 이전 기록이다.
 
 ## 회귀 검증
 
