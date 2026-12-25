@@ -1,0 +1,104 @@
+Panels:
+- Class: rviz_common/Displays
+  Name: Displays
+Visualization Manager:
+  Class: ''
+  Enabled: true
+  Global Options:
+    Fixed Frame: map
+    Background Color: 34; 40; 46
+    Frame Rate: 25
+  Displays:
+  - Class: rviz_default_plugins/Marker
+    Enabled: true
+    Name: test0 walls
+    Topic:
+      Depth: 1
+      Durability Policy: Transient Local
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /jsnd_test0/walls
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Global raceline
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /global_waypoints/markers
+    Value: true
+  - Class: rviz_default_plugins/MarkerArray
+    Enabled: true
+    Name: Local waypoints
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /local_waypoints/markers
+    Value: true
+  - Angle Tolerance: 0.015
+    Class: rviz_default_plugins/Odometry
+    Covariance:
+      Orientation:
+        Alpha: 0.5
+        Color: 255; 255; 127
+        Color Style: Unique
+        Frame: Local
+        Offset: 1
+        Scale: 1
+        Value: true
+      Position:
+        Alpha: 0.30000001192092896
+        Color: 204; 51; 204
+        Scale: 1
+        Value: true
+      Value: true
+    Enabled: true
+    Keep: 1
+    Name: Odometry
+    Position Tolerance: 0.015
+    Shape:
+      Alpha: 1
+      Axes Length: 1
+      Axes Radius: 0.10000000149011612
+      Color: 255; 25; 0
+      Head Length: 0.24
+      Head Radius: 0.11
+      Shaft Length: 0.45
+      Shaft Radius: 0.07
+      Value: Arrow
+    Topic:
+      Depth: 5
+      Durability Policy: Volatile
+      Filter size: 10
+      History Policy: Keep Last
+      Reliability Policy: Reliable
+      Value: /car_state/odom
+    Value: true
+  - Class: rviz_default_plugins/Marker
+    Enabled: true
+    Name: MPC prediction
+    Topic:
+      Value: /controller/mpc_predicted_path
+      Depth: 5
+      Durability Policy: Volatile
+      Reliability Policy: Reliable
+    Value: true
+  Views:
+    Current:
+      Class: rviz_default_plugins/TopDownOrtho
+      Scale: 36
+      X: 9.7
+      Y: 3.6
+      Angle: 0
+      Target Frame: <Fixed Frame>
+  Tools:
+  - Class: rviz_default_plugins/MoveCamera
+Window Geometry:
+  Width: 1170
+  Height: 700
+  X: 30
+  Y: 40

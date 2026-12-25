@@ -29,7 +29,7 @@ def _sha256(path):
 
 
 def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
-        measured_laps=10, seed=0, max_time_s=180.0):
+        measured_laps=10, seed=0, max_time_s=180.0, no_pp=False):
     """Run a clear-track experiment without changing any ROS/vehicle settings."""
     if rate not in (25, 50, 75, 100):
         raise ValueError("rate must be 25, 50, 75 or 100 Hz")
@@ -67,7 +67,7 @@ def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
     lap.VESC_DEC = 2.8
     summary, trace = lap.simulate(
         "mpc", "7p0",
-        {"mpc_max_speed_mps": CAP_MPS,
+        {"sim_pp_recovery": not no_pp, "mpc_max_speed_mps": CAP_MPS,
          "mpc_horizon": horizon,
          "mpc_preview_dt": preview_dt,
          "mpc_preview_grid_power": grid_power,
@@ -77,6 +77,7 @@ def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
         servo_delay_ticks=servo_delay_ticks, noise_pos=0.03, seed=seed,
     )
     conditions = {
+        "pp_recovery_enabled": not no_pp,
         "map": "test0", "scenario": "clear", "warmup_laps": 1,
         "measured_laps": measured_laps, "control_hz": rate, "profile": "7p0",
         "horizon": horizon, "prediction_s": prediction_s, "preview_dt_s": preview_dt,
@@ -96,12 +97,13 @@ def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
         REPO / "stack_master/maps/test0/global_waypoints.json",
         REPO / "stack_master/maps/test0/speed_scaling.yaml",
     ]
-    fixed = (rate, horizon, prediction_s, grid_power, measured_laps, seed, max_time_s) == (50, 10, 1.0, 1.5, 10, 0, 180.0)
+    fixed = not no_pp and (rate, horizon, prediction_s, grid_power, measured_laps, seed, max_time_s) == (50, 10, 1.0, 1.5, 10, 0, 180.0)
     report = {
         "baseline": "c2fix-test0-10lap-v1" if fixed else "c2fix-test0-experiment-v1",
         "conditions": conditions,
         "source_sha256": {str(path.relative_to(REPO)): _sha256(path) for path in sources},
         "dependency_versions": {name: version(name) for name in ("numpy", "scipy", "osqp", "PyYAML")},
+        "pp_recovery_calls_including_warmup": int(trace["pp_recovery"].sum()),
         "completed": summary["laps_done"] == measured_laps + 1,
         "laps_done_including_warmup": summary["laps_done"],
     }
@@ -138,6 +140,7 @@ def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
             "lateral_abs_max_m": float(np.max(np.abs(d))),
             "speed_mean_mps": float(np.mean(trace["v"][active])),
             "speed_max_mps": float(np.max(trace["v"][active])),
+            "pp_recovery_calls": int(trace["pp_recovery"][active].sum()),
             "stop_ticks": int(np.sum(stopped)),
             "stop_events": int(np.sum(stopped & ~np.r_[False, stopped[:-1]])),
             "compute_ms": {
@@ -173,6 +176,7 @@ def run(*, rate=50, horizon=10, prediction_s=1.0, grid_power=1.5,
 
 def main():
     parser = argparse.ArgumentParser(description="Portable test0 offline MPC benchmark (clear track only).")
+    parser.add_argument("--no-pp", action="store_true", help="Disable PP stop steering and low-speed recovery in simulation")
     parser.add_argument("--rate", type=int, choices=(25, 50, 75, 100), default=50,
                         help="control frequency in Hz (default: 50)")
     parser.add_argument("--horizon", type=int, default=10, help="number of prediction stages (default: 10)")
@@ -186,7 +190,7 @@ def main():
     try:
         result = run(rate=args.rate, horizon=args.horizon, prediction_s=args.prediction_s,
                      grid_power=args.grid_power, measured_laps=args.laps,
-                     seed=args.seed, max_time_s=args.max_time)
+                     seed=args.seed, max_time_s=args.max_time, no_pp=args.no_pp)
     except ValueError as e:
         parser.error(str(e))
     text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"

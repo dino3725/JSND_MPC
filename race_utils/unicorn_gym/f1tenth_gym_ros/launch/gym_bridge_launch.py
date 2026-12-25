@@ -62,6 +62,15 @@ def generate_launch_description():
     config_dict = yaml.safe_load(open(sim_setup_params, 'r'))
     has_opp = config_dict['bridge']['ros__parameters']['num_agent'] > 1
 
+    # The dedicated test0 demo starts at the first raceline point.
+    initial = {}
+    if os.environ.get('JSND_TEST0_RUN') == 'true':
+        import json
+        track = os.path.join(get_package_share_directory('stack_master'), 'maps', 'test0', 'global_waypoints.json')
+        with open(track) as f:
+            start = json.load(f)['global_traj_wpnts_iqp']['wpnts'][0]
+        initial = dict(sx=start['x_m'], sy=start['y_m'], stheta=start['psi_rad'])
+
     bridge_node = Node(
         package='f1tenth_gym_ros',
         executable='gym_bridge',
@@ -72,7 +81,7 @@ def generate_launch_description():
                     {'ego_odom_topic': ego_odom_topic},
                     {'publish_tf': publish_tf},
                     # ego-only: the `opponent` package owns the opponent (same as on the real car)
-                    {'use_external_opponent': True}],
+                    {'use_external_opponent': True, **initial}],
         # ego scan goes to ego_scan_out (/scan_raw when scan_overlay owns /scan, else /scan)
         remappings=[('/initialpose', '/sim/initialpose'),
                     ('/scan', ego_scan_out)]
@@ -116,7 +125,8 @@ def generate_launch_description():
     # burst (gym_bridge raycaster build + ~28 nodes) settles. Starting it in that
     # burst intermittently corrupts GL init -> a black viewport (renders, ~30 fps,
     # but shows nothing; data/TF are fine). GPU/OS-agnostic. 1.5s is enough here.
-    ld.add_action(TimerAction(period=1.5, actions=[rviz_node]))
+    if os.environ.get('JSND_TEST0_RUN') != 'true':
+        ld.add_action(TimerAction(period=1.5, actions=[rviz_node]))
     ld.add_action(bridge_node)
     ld.add_action(ego_robot_publisher)
     # Always run the opponent's robot_state_publisher so a runtime-spawned

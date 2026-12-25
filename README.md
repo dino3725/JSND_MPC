@@ -1,3 +1,81 @@
+# JSND_MPC · test0 로컬 시뮬레이션
+
+[seungkyunam/JSND_MPC의 mpc-refactor](https://github.com/seungkyunam/JSND_MPC/tree/0e1f8ca781b3936495240d1f22b95331d8c7faa6)에서 시작한 MPC 워크스페이스입니다. 아래 명령은 Ubuntu 24.04, Python 3.12, ROS 2 Jazzy에서 검증했습니다. 실차 드라이버를 실행하지 않습니다.
+
+### 이미 준비한 PC에서 실행
+
+```bash
+cd ~/JSND_MPC
+./run_sim.sh --no-pp
+```
+
+Gym이 test0 레이싱라인 첫 점에서 자동 출발합니다. RViz에서 트랙 벽, 전역·지역 경로와 빨간 차량 화살표를 볼 수 있습니다. 첫 실행은 준비에 시간이 걸립니다. 종료하려면 Ctrl+C를 누르거나 RViz를 닫으세요.
+
+화면 없이 1랩을 확인하려면 아래 명령을 사용합니다.
+
+```bash
+./run_sim.sh --no-pp --headless --laps 1 --timeout 90
+cat .local-sim/last_run.json
+```
+
+`--laps`는 Frenet 경로상 누적 전진 거리로 판정합니다. 1랩은 약 41.65 m입니다. 지정한 거리를 완주하면 결과를 기록합니다. 실행 로그는 `.local-sim/launch.log`, 화면 로그는 `.local-sim/rviz.log`입니다. 정리 과정에서 SIGINT 관련 메시지가 남을 수 있습니다.
+
+전용 ROS 도메인 84과 localhost 검색, `/jsnd_test0/` 하위 제어 토픽을 사용합니다. 다른 터미널에서 토픽을 보려면 이 폴더에서 `source ./sim_env.sh` 후 `ros2 topic list`를 실행하세요. 실차와 분리된 환경에서만 사용하세요.
+
+### MPC에서 PP 복구 켜고 끄기
+
+정상 주행에는 c2fix LTV-MPC가 조향과 가감속을 계산합니다. 기본 설정은 일부 감속 상황에서 경로를 따라 조향하거나, 자세 오차가 큰 경우 저속으로 경로에 복귀할 때 Pure Pursuit를 사용합니다.
+
+- `./run_sim.sh --no-pp`로 두 PP 복구 경로를 끕니다. 터미널의 `PP recovery`는 복구 조향 함수 호출 누계입니다. 정상 실행 시 0이어야 합니다.
+- `./run_sim.sh`로 팀의 복구 동작을 유지합니다. 양쪽 모두 기존 유효 계획 재사용, 조향 유지·복귀, 감속 및 정지 로직은 남습니다. PP를 끄면 경로 이탈 후 정지한 채 복귀하지 못할 수 있습니다.
+- Gym에서 출발 시 시뮬레이터용 mux의 초기 정지 상태만 해제합니다. 도중에 정지하면 로그를 확인하고 새로 시작하세요.
+- [Gym 전용 설정](simulation/gym_mpc.yaml)은 속도 상한 2 m/s와 지연 보상 0.05 s를 사용합니다. 팀 설정을 그대로 쓴 초기 Gym 실험에서 약 0.57랩에 멈춰 출발 위치와 두 값을 조정했습니다. PP와 속도 조건이 달라 랩타임을 직접 비교할 수 없습니다. 실차의 PP 복구와 오프라인 실험의 기본 파라미터는 유지됩니다.
+- RViz의 `MPC prediction`은 예측 경로입니다. 결과 JSON에서 `predicted_paths`, `pp_recovery_enabled`, `pp_recovery_calls`를 확인하세요.
+
+### 오프라인 실험
+
+ROS와 독립적으로 동작합니다. 저장소 루트에서 별도 가상환경을 처음 한 번 준비합니다.
+
+```bash
+python3 -m venv .venv-test0
+.venv-test0/bin/python -m pip install -r requirements-test0.txt pytest
+./simulation/test_offline.sh
+```
+
+예열 1랩 후 측정 10랩을 실행합니다. 기본 예측 단계 수는 10, 총 예측 시간은 1초, 제어 주파수는 50 Hz입니다.
+
+```bash
+./test0.sh --output sim-results/standard.json
+./test0.sh --no-pp --horizon 10 --prediction-s 1.0 --rate 50 --output sim-results/no_pp.json
+```
+
+`results.pp_recovery_calls`는 측정 구간, `pp_recovery_calls_including_warmup`은 예열 포함 호출 수입니다. `stop_ticks`는 정지 명령이 나온 제어 주기 수입니다. 컴퓨터 부하에 따라 계산 시간 제한에 걸리는 횟수가 달라질 수 있습니다.
+
+### 새로 클론할 때
+
+ROS 2 Jazzy Desktop과 Fast DDS가 설치된 환경을 전제로 합니다. 주요 추가 의존성은 아래와 같습니다.
+
+```bash
+sudo apt install git build-essential cmake python3-dev python3-venv python3-colcon-common-extensions \
+  libeigen3-dev libyaml-cpp-dev libopencv-dev qtbase5-dev python3-numpy python3-scipy python3-pil \
+  python3-matplotlib python3-yaml python3-transforms3d python3-networkx python3-cloudpickle \
+  ros-jazzy-ackermann-msgs ros-jazzy-xacro ros-jazzy-tf-transformations ros-jazzy-nav2-map-server \
+  ros-jazzy-nav2-lifecycle-manager
+git clone -b mpc-refactor git@github.com:dino3725/JSND_MPC.git ~/JSND_MPC
+cd ~/JSND_MPC
+./setup_sim_python.sh
+./build_sim.sh
+./run_sim.sh --no-pp
+```
+
+`setup_sim_python.sh`는 이 폴더의 `.venv-sim`에 Python 의존성을 준비합니다. `build_sim.sh`는 시뮬레이션에 쓰는 22개 ROS 패키지를 빌드합니다. 두 워크스페이스의 install 환경을 같은 셸에 겹쳐 적용하지 마세요.
+
+현재 PC의 `origin`은 개인 저장소이며 `git push`는 개인 브랜치 `mpc-refactor`로 전송합니다. 팀 원본은 `git fetch upstream`으로 확인할 수 있고 이 PC에서는 upstream push를 비활성화했습니다. 다른 PC에 클론하면 upstream 설정은 복사되지 않습니다.
+
+---
+
+아래는 팀 원본 README입니다. 로컬 Gym 실행 시에는 위 절차를 사용하세요.
+
 # JSND MPC
 
 최종 실차 c2fix LTV-MPC를 공식 실행 소스로 사용하는 ROS 2 워크스페이스다. 현재 개발 기준은 Ubuntu 22.04와 ROS 2 Humble이며, NUC에서는 설치된 ROS 배포판을 `ROS_DISTRO`로 지정한다.

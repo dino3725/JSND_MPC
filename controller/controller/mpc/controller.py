@@ -13,6 +13,10 @@ from controller.mpc.pose_prediction import PosePrediction
 class Controller:
     """ROS-independent orchestration and safety handling for integrated LTV-MPC."""
 
+    # Preserve the vehicle default, including callers constructing test doubles.
+    pp_recovery_enabled = True
+    pp_recovery_calls = 0
+
     def __init__(self,
                 trailing_gap,
                 trailing_vel_gain,
@@ -39,7 +43,10 @@ class Controller:
                 mpc_static_approach_decel_mps2=1.5,
                 mpc_envelope_recovery_speed_mps=0.5,
                 mpc_accel_jerk_mps3=0.0,
+                pp_recovery_enabled=True,
             ):
+        self.pp_recovery_enabled = pp_recovery_enabled
+        self.pp_recovery_calls = 0
         self.trailing_gap = trailing_gap
         self.trailing_vel_gain = trailing_vel_gain
         self.trailing_p_gain = trailing_p_gain
@@ -256,7 +263,8 @@ class Controller:
         rate-limited pure pursuit used by envelope recovery; at standstill or on a hard
         stop (input/behaviour failure) keep the previous hold/recenter behaviour."""
         status = str(getattr(result, 'status', ''))
-        if measured > self.STANDSTILL_NOISE_MPS and not status.startswith(self.HARD_STOP_PREFIXES):
+        if (self.pp_recovery_enabled and measured > self.STANDSTILL_NOISE_MPS
+                and not status.startswith(self.HARD_STOP_PREFIXES)):
             try:
                 steering = self._envelope_recovery_steering(rear, waypoints)
                 if np.isfinite(steering):
@@ -362,7 +370,8 @@ class Controller:
         # mpc_envelope_recovery_speed_mps with pure-pursuit steering toward the local path
         # until the MPC solves again. simple_mux estop/TTC and the not-engaged guard still
         # force 0 downstream; TRAILING and all other STOP reasons are unchanged.
-        recovery = (not result.success and self.mpc_envelope_recovery_speed_mps > 0.0
+        recovery = (self.pp_recovery_enabled and not result.success
+                    and self.mpc_envelope_recovery_speed_mps > 0.0
                     and self.mpc_trailing_cap is None
                     and (str(result.status).endswith(':outside_heading_envelope')
                          # 12-03 (bag 145528, corner 2): the MEASURED pose is inside the
@@ -398,6 +407,7 @@ class Controller:
 
     def _envelope_recovery_steering(self, rear, waypoints, lookahead=1.0):
         """Pure pursuit (rear axle, fixed lookahead) toward the local path, rate-limited."""
+        self.pp_recovery_calls += 1
         cfg = self.lateral_mpc.config
         xy = np.asarray(waypoints, dtype=float)[:, :2]
         i = int(np.argmin(np.linalg.norm(xy - rear[:2], axis=1)))

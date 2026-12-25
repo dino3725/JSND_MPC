@@ -73,3 +73,7 @@ venv/
 # Standalone test0 environment and generated experiment outputs
 /.venv-test0/
 /sim-results/
+
+# Local simulation environments and logs
+/.venv-sim/
+/.local-sim/
